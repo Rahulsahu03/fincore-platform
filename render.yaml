@@ -1,0 +1,68 @@
+version: "1"
+
+databases:
+  - name: fincore-db
+    databaseName: fincore_db
+    user: fincore_user
+    plan: free
+
+services:
+  - type: keyvalue
+    name: fincore-redis
+    plan: free
+    ipAllowList: []
+
+  - type: web
+    name: fincore-analytics
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infrastructure/docker/Dockerfile.analytics
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE_SHARED_SECRET
+        generateValue: true
+
+  - type: web
+    name: fincore-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infrastructure/docker/Dockerfile.api
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FINCORE_STORAGE_MODE
+        value: memory
+      - key: AI_ENABLED
+        value: "true"
+      - key: AI_PROVIDER
+        value: mock
+      - key: CORS_ORIGIN
+        value: https://fincore-platform.vercel.app
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: PAYMENT_PROVIDER_WEBHOOK_SECRET
+        generateValue: true
+      - key: SERVICE_SHARED_SECRET
+        fromService:
+          type: web
+          name: fincore-analytics
+          envVarKey: SERVICE_SHARED_SECRET
+      - key: ANALYTICS_BASE_URL
+        fromService:
+          type: web
+          name: fincore-analytics
+          property: hostport
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fincore-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fincore-redis
+          property: connectionString

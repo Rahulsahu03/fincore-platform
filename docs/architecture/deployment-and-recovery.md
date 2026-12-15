@@ -14,3 +14,14 @@
 2. Database migrations are additive/forward-safe; down-migrations are tested on staging snapshots before applying.
 3. Container rollback: `docker compose down && git checkout <previous-release-tag> && docker compose up -d`.
 4. Prompt/Agent rollback: Update `AI_PROMPT_VERSION=v1.1.0` in environment config without redeploying database schemas.
+
+## 4. Managed PaaS Live Deployment (Vercel + Render)
+1. **Backend, Analytics, PostgreSQL & Redis (Render Blueprint)**:
+   - Open https://dashboard.render.com/blueprint/new and connect `Rahulsahu03/fincore-platform`.
+   - Render detects `render.yaml` automatically and provisions `fincore-db`, `fincore-redis`, `fincore-analytics`, and `fincore-api` with auto-generated secrets.
+   - Note the live `fincore-api` URL (e.g. `https://fincore-api.onrender.com`).
+2. **Frontend (Vercel)**:
+   - Open https://vercel.com/new and import `Rahulsahu03/fincore-platform`.
+   - Set **Root Directory** to `apps/web` (`apps/web/vercel.json` handles monorepo package builds).
+   - Set environment variable `NEXT_PUBLIC_API_URL=https://<your-render-api-domain>/api/v1` and deploy.
+   - Update `CORS_ORIGIN` on `fincore-api` in Render to match your Vercel production URL (`https://<your-vercel-domain>.vercel.app`).
