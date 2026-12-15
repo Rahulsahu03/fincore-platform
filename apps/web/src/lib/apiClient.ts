@@ -1,6 +1,14 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== 'undefined' ? '/api/v1' : 'http://localhost:4000/api/v1');
+const rawPublicApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+const hasValidPublicApiUrl =
+  Boolean(rawPublicApiUrl) &&
+  !rawPublicApiUrl!.includes('<') &&
+  !rawPublicApiUrl!.includes('your-fincore-api-url');
+
+const API_BASE = hasValidPublicApiUrl
+  ? rawPublicApiUrl!
+  : typeof window !== 'undefined'
+    ? '/api/v1'
+    : 'http://localhost:4000/api/v1';
 
 export class ApiClientError extends Error {
   public readonly status: number;
