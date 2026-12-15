@@ -1,0 +1,19 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+COPY package.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/worker ./apps/worker
+RUN npm install
+RUN npm --workspace=packages/shared-types run build && \
+    npm --workspace=apps/worker run build
+
+FROM node:22-alpine AS runner
+RUN addgroup -S fincore && adduser -S fincore -G fincore
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/worker/dist ./apps/worker/dist
+COPY --from=builder /app/apps/worker/package.json ./apps/worker/package.json
+USER fincore
+CMD ["node", "apps/worker/dist/index.js"]

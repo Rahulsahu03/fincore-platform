@@ -1,0 +1,145 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: fincore-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fincore_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replace_with_secure_local_password}
+      POSTGRES_DB: ${POSTGRES_DB:-fincore_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    networks:
+      - fincore_private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fincore_user} -d ${POSTGRES_DB:-fincore_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  redis:
+    image: redis:7-alpine
+    container_name: fincore-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - fincore_private
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  analytics:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.analytics
+    container_name: fincore-analytics
+    restart: unless-stopped
+    environment:
+      SERVICE_SHARED_SECRET: ${SERVICE_SHARED_SECRET:-fincore-dev-internal-service-secret}
+    networks:
+      - fincore_private
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    container_name: fincore-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      API_PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fincore_user}:${POSTGRES_PASSWORD:-replace_with_secure_local_password}@postgres:5432/${POSTGRES_DB:-fincore_db}?schema=public
+      REDIS_URL: redis://redis:6379
+      ANALYTICS_BASE_URL: http://analytics:8000
+      SERVICE_SHARED_SECRET: ${SERVICE_SHARED_SECRET:-fincore-dev-internal-service-secret}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-replace_with_min_32_char_access_secret_key}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-replace_with_min_32_char_refresh_secret_key}
+      PAYMENT_PROVIDER_WEBHOOK_SECRET: ${PAYMENT_PROVIDER_WEBHOOK_SECRET:-replace_with_webhook_hmac_secret}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+    ports:
+      - "4000:4000"
+    networks:
+      - fincore_private
+      - fincore_edge
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    container_name: fincore-worker
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379
+    networks:
+      - fincore_private
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+    container_name: fincore-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    ports:
+      - "3000:3000"
+    networks:
+      - fincore_edge
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  fincore_private:
+    driver: bridge
+    internal: true
+  fincore_edge:
+    driver: bridge

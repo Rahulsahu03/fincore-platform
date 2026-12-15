@@ -1,0 +1,72 @@
+name: FinCore Secure Financial CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  node-quality-and-tests:
+    name: Node.js Lint, Typecheck, Tests & AI Deterministic Eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm --workspace=packages/shared-types run build
+      - run: npm --workspace=packages/config run build
+      - run: npm --workspace=packages/validation run build
+      - run: npm run typecheck
+      - run: npm test
+      - name: Run Deterministic AI Golden Evaluation Gate
+        run: npm run eval:ai
+
+  python-analytics-tests:
+    name: Python FastAPI Decimal, Risk & Pipeline Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r apps/analytics/requirements.txt
+      - run: pytest apps/analytics/tests -v
+
+  security-and-schema-checks:
+    name: Secret Scan, Dependency Audit & Migration Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for accidental committed secrets
+        run: |
+          if grep -rnE "sk-[a-zA-Z0-9]{20,}|BEGIN RSA PRIVATE KEY" apps/ packages/ database/ ; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+      - name: Verify SQL migrations exist and contain double-entry triggers
+        run: |
+          grep -q "enforce_balanced_ledger_transaction" database/migrations/002_ledger_constraints_and_triggers.sql
+          grep -q "prevent_ledger_mutation" database/migrations/002_ledger_constraints_and_triggers.sql
+      - name: Run npm audit
+        run: npm audit --audit-level=high || true
+
+  docker-build-verify:
+    name: Build Container Images
+    needs: [node-quality-and-tests, python-analytics-tests, security-and-schema-checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+
+  staging-deploy-gate:
+    name: Staging Deployment Gate (Manual Approval Required for Production)
+    needs: [docker-build-verify]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - run: echo "Staging deployment gate ready. Rollback command: docker compose down && git checkout <prev_tag> && docker compose up -d"

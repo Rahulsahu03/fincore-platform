@@ -1,0 +1,112 @@
+{
+  "info": {
+    "name": "FinCore Simulated Financial Platform API v1",
+    "_postman_id": "fincore-v1-collection",
+    "description": "Complete Postman collection for FinCore REST APIs under /api/v1 (Auth, Wallets, Beneficiaries, Transfers, Payments, Operations, Disputes, AI & Bounded Agent).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "challengeToken", "value": "" },
+    { "key": "walletId", "value": "30000000-0000-4000-8000-000000000001" },
+    { "key": "beneficiaryId", "value": "40000000-0000-4000-8000-000000000002" }
+  ],
+  "item": [
+    {
+      "name": "01 Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"alice.customer@fincore.simulated.local\",\"password\":\"FinCoreDemo#2026\"}"
+        }
+      }
+    },
+    {
+      "name": "02 Auth - Verify MFA",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/mfa/verify",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"challengeToken\":\"{{challengeToken}}\",\"code\":\"123456\"}"
+        }
+      }
+    },
+    {
+      "name": "03 Wallets - List",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+        "url": "{{baseUrl}}/wallets"
+      }
+    },
+    {
+      "name": "04 Transfers - Create Atomic Double-Entry Transfer",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "postman-tx-{{$guid}}" }
+        ],
+        "url": "{{baseUrl}}/transfers",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"sourceWalletId\":\"{{walletId}}\",\"beneficiaryId\":\"{{beneficiaryId}}\",\"amountMinor\":5000,\"currency\":\"USD\",\"description\":\"Postman simulated transfer\"}"
+        }
+      }
+    },
+    {
+      "name": "05 Payments - Create Intent",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "postman-pi-{{$guid}}" }
+        ],
+        "url": "{{baseUrl}}/payments/intents",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"walletId\":\"{{walletId}}\",\"amountMinor\":10000,\"currency\":\"USD\",\"paymentMethod\":\"SIMULATED_CARD\",\"description\":\"Postman top-up\"}"
+        }
+      }
+    },
+    {
+      "name": "06 AI - Grounded Chat",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/ai/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"message\":\"Can I cancel a settled transfer or does it need a reversal?\",\"scope\":\"CUSTOMER\"}"
+        }
+      }
+    },
+    {
+      "name": "07 AI Agent - Execute Bounded Workflow",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "postman-agent-{{$guid}}" }
+        ],
+        "url": "{{baseUrl}}/ai/agent/execute",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"goal\":\"Prepare a dispute for my invoice transfer\",\"workflowType\":\"CUSTOMER_DISPUTE_PREP\"}"
+        }
+      }
+    }
+  ]
+}
