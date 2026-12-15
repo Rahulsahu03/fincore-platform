@@ -1,0 +1,45 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "analytics": {
+      "root": "apps/analytics",
+      "framework": "fastapi",
+      "entrypoint": "main:app"
+    },
+    "api": {
+      "root": "apps/api",
+      "framework": "express",
+      "entrypoint": "src/index.ts",
+      "installCommand": "cd ../.. && npm install",
+      "buildCommand": "cd ../.. && npm --workspace=packages/shared-types run build && npm --workspace=packages/config run build && npm --workspace=packages/validation run build && npm --workspace=apps/api run build",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "analytics",
+          "format": "url",
+          "env": "ANALYTICS_URL"
+        }
+      ]
+    },
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs",
+      "installCommand": "cd ../.. && npm install",
+      "buildCommand": "cd ../.. && npm --workspace=packages/shared-types run build && npm --workspace=packages/config run build && npm --workspace=packages/validation run build && npm --workspace=apps/web run build"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
+  ]
+}

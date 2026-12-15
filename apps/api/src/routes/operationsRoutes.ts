@@ -7,6 +7,7 @@ import {
 } from '@fincore/validation';
 import { authenticate, requirePermission, requireRecentReauth } from '../middleware/auth';
 import { requireIdempotencyKey } from '../middleware/idempotency';
+import { analyzeRiskViaAnalyticsService, fetchAnalyticsHealth } from '../services/analyticsClient';
 import { incidentService } from '../services/incidentService';
 import { paymentService } from '../services/paymentService';
 import { reconciliationService } from '../services/reconciliationService';
@@ -143,7 +144,7 @@ operationsRouter.patch('/risk-alerts/:id', requirePermission('risk:investigate')
 });
 
 // Financial & Operations Reports
-operationsRouter.get('/reports/summary', requirePermission('report:operations:read'), (_req, res) => {
+operationsRouter.get('/reports/summary', requirePermission('report:operations:read'), async (_req, res) => {
   const transfers = Array.from(store.state.transfers.values());
   const payments = Array.from(store.state.paymentIntents.values());
   const totalTransferVolumeMinor = transfers.reduce((s, t) => s + t.amountMinor, 0);
@@ -151,6 +152,7 @@ operationsRouter.get('/reports/summary', requirePermission('report:operations:re
   const totalPaymentTopUpsMinor = payments
     .filter((p) => p.status === 'SUCCEEDED')
     .reduce((s, p) => s + p.amountMinor, 0);
+  const analyticsStatus = await fetchAnalyticsHealth();
 
   return sendSuccess(res, 200, {
     simulated: true,
@@ -162,8 +164,31 @@ operationsRouter.get('/reports/summary', requirePermission('report:operations:re
     totalPaymentTopUpsMinor,
     openDisputes: Array.from(store.state.disputes.values()).filter((d) => d.status === 'OPEN').length,
     openRiskAlerts: Array.from(store.state.riskAlerts.values()).filter((r) => r.status === 'OPEN').length,
+    analyticsService: analyticsStatus,
     ledgerInvariant: incidentService.verifyGlobalLedgerInvariant(),
   });
+});
+
+operationsRouter.post('/risk-alerts/analyze', requirePermission('risk:read'), async (req, res, next) => {
+  try {
+    const userId = String(req.body.userId || req.user!.id);
+    const observations = Array.from(store.state.transfers.values())
+      .filter((t) => t.userId === userId)
+      .slice(-10)
+      .map((t) => ({
+        transaction_id: t.id,
+        user_id: t.userId,
+        amount: (t.amountMinor / 100).toFixed(2),
+        currency: t.currency,
+        beneficiary_id: t.beneficiaryId,
+        minutes_since_prev_tx: 5,
+        is_new_beneficiary: false,
+      }));
+    const result = await analyzeRiskViaAnalyticsService(userId, observations, res.locals.requestId);
+    return sendSuccess(res, 200, result);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // Audit Trail (Platform Admin)

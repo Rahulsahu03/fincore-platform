@@ -24,7 +24,13 @@ export function createApp() {
   app.use(helmet());
   app.use(
     cors({
-      origin: env.corsOrigin,
+      origin: (origin, cb) => {
+        if (!origin) return cb(null, true);
+        if (origin === env.corsOrigin || origin.endsWith('.vercel.app') || origin.startsWith('http://localhost:')) {
+          return cb(null, true);
+        }
+        return cb(null, false);
+      },
       credentials: true,
     })
   );
@@ -51,8 +57,8 @@ export function createApp() {
     app.use('/api', limiter);
   }
 
-  // Health, readiness & Prometheus metrics
-  app.get('/health', (_req, res) => {
+  // Health, readiness & Prometheus metrics (exposed both at root for internal bindings and under /api for public rewrites)
+  const healthHandler = (_req: express.Request, res: express.Response) => {
     res.json({
       status: 'ok',
       service: 'fincore-api',
@@ -60,18 +66,16 @@ export function createApp() {
       storageMode: env.storageMode,
       timestamp: new Date().toISOString(),
     });
-  });
-
-  app.get('/ready', (_req, res) => {
+  };
+  const readyHandler = (_req: express.Request, res: express.Response) => {
     const invariant = incidentService.verifyGlobalLedgerInvariant();
     res.status(invariant.balanced ? 200 : 503).json({
       ready: invariant.balanced,
       ledgerBalanced: invariant.balanced,
       totalTransactions: invariant.totalTransactions,
     });
-  });
-
-  app.get('/metrics', (_req, res) => {
+  };
+  const metricsHandler = (_req: express.Request, res: express.Response) => {
     const invariant = incidentService.verifyGlobalLedgerInvariant();
     const lines = [
       '# HELP fincore_ledger_balanced Whether global debits equal credits (1=true, 0=false)',
@@ -89,7 +93,14 @@ export function createApp() {
     ];
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(lines.join('\n') + '\n');
-  });
+  };
+
+  app.get('/health', healthHandler);
+  app.get('/api/health', healthHandler);
+  app.get('/ready', readyHandler);
+  app.get('/api/ready', readyHandler);
+  app.get('/metrics', metricsHandler);
+  app.get('/api/metrics', metricsHandler);
 
   // OpenAPI & Swagger UI
   app.get('/api/openapi.json', (_req, res) => {

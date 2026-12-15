@@ -16,7 +16,7 @@ function requireOrDevDefault(key: string, devDefault: string): string {
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || process.env.API_PORT || 4000),
-  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  corsOrigin: process.env.CORS_ORIGIN || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
   databaseUrl: process.env.DATABASE_URL || '',
   storageMode: (process.env.FINCORE_STORAGE_MODE || (process.env.DATABASE_URL ? 'postgres' : 'memory')) as
     | 'memory'
@@ -26,7 +26,7 @@ export const env = {
   jwtAccessTtlSeconds: Number(process.env.JWT_ACCESS_TTL_SECONDS || 900),
   jwtRefreshTtlSeconds: Number(process.env.JWT_REFRESH_TTL_SECONDS || 604800),
   reauthTtlSeconds: Number(process.env.REAUTH_TTL_SECONDS || 300),
-  analyticsBaseUrl: process.env.ANALYTICS_BASE_URL || 'http://localhost:8000',
+  analyticsBaseUrl: process.env.ANALYTICS_URL || process.env.ANALYTICS_BASE_URL || 'http://localhost:8000',
   serviceSharedSecret: requireOrDevDefault('SERVICE_SHARED_SECRET', 'fincore-dev-internal-service-secret'),
   webhookSecret: requireOrDevDefault('PAYMENT_PROVIDER_WEBHOOK_SECRET', 'fincore-dev-sandbox-webhook-secret'),
   providerTimeoutMs: Number(process.env.PAYMENT_PROVIDER_TIMEOUT_MS || 5000),

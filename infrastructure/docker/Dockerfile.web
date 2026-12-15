@@ -4,6 +4,7 @@ COPY package.json tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/web ./apps/web
 RUN npm install
+ENV NEXT_STANDALONE=true
 RUN npm --workspace=packages/shared-types run build && \
     npm --workspace=packages/config run build && \
     npm --workspace=packages/validation run build && \
