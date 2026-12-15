@@ -1,0 +1,711 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+enum UserRole {
+  CUSTOMER
+  SUPPORT_AGENT
+  OPERATIONS_ANALYST
+  FINANCE_ADMIN
+  PLATFORM_ADMIN
+}
+
+enum CurrencyCode {
+  USD
+  EUR
+  GBP
+  INR
+}
+
+enum AccountType {
+  CUSTOMER_WALLET
+  CLEARING_HOLD
+  SETTLEMENT_POOL
+  FEE_REVENUE
+  PROVIDER_SUSPENSE
+}
+
+enum LedgerEntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum TransferStatus {
+  INITIATED
+  AUTHORIZED
+  HELD
+  SETTLED
+  FAILED
+  CANCELLED
+  REVERSED
+}
+
+enum HoldStatus {
+  ACTIVE
+  CAPTURED
+  RELEASED
+  EXPIRED
+}
+
+enum PaymentIntentStatus {
+  REQUIRES_CONFIRMATION
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  CANCELLED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  ESCALATED
+  RESOLVED_REFUNDED
+  RESOLVED_REJECTED
+}
+
+enum RiskSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RiskAlertStatus {
+  OPEN
+  INVESTIGATING
+  FALSE_POSITIVE
+  CONFIRMED_SUSPICIOUS
+  RESOLVED
+}
+
+enum ReconciliationStatus {
+  MATCHED
+  MISSING_PROVIDER_EVENT
+  DUPLICATE_PROVIDER_EVENT
+  AMOUNT_MISMATCH
+  CURRENCY_MISMATCH
+  FAILED_SETTLEMENT
+  UNMATCHED_TRANSACTION
+}
+
+enum AgentExecutionStatus {
+  PENDING
+  PLANNING
+  RETRIEVING
+  TOOL_CALLING
+  AWAITING_HUMAN_APPROVAL
+  COMPLETED
+  REJECTED
+  ESCALATED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  role         UserRole @default(CUSTOMER)
+  tenantId     String   @default("tenant-fincore-sim") @map("tenant_id")
+  isActive     Boolean  @default(true) @map("is_active")
+  mfaEnabled   Boolean  @default(true) @map("mfa_enabled")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  customerProfile  CustomerProfile?
+  sessions         Session[]
+  mfaRecords       MfaRecord[]
+  wallets          Wallet[]
+  beneficiaries    Beneficiary[]
+  transfers        Transfer[]
+  paymentIntents   PaymentIntent[]
+  disputes         Dispute[]
+  disputeNotes     DisputeNote[]
+  notifications    Notification[]
+  auditEvents      AuditEvent[]
+  aiConversations  AiConversation[]
+  aiRequestLogs    AiRequestMetadata[]
+  agentExecutions  AgentExecutionState[]
+  humanApprovals   HumanApprovalRecord[]
+
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+model RolePermission {
+  id         String   @id @default(uuid())
+  role       UserRole
+  permission String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([role, permission])
+  @@map("role_permissions")
+}
+
+model Session {
+  id               String    @id @default(uuid())
+  userId           String    @map("user_id")
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  tokenFamily      String    @map("token_family")
+  userAgent        String?   @map("user_agent")
+  ipAddress        String?   @map("ip_address")
+  reauthenticatedAt DateTime? @map("reauthenticated_at")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  revokedReason    String?   @map("revoked_reason")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model MfaRecord {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  challengeToken String    @unique @map("challenge_token")
+  codeHash       String    @map("code_hash")
+  verifiedAt     DateTime? @map("verified_at")
+  expiresAt      DateTime  @map("expires_at")
+  attempts       Int       @default(0)
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("mfa_records")
+}
+
+model CustomerProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique @map("user_id")
+  phone       String?
+  addressLine String?  @map("address_line")
+  city        String?
+  country     String   @default("US")
+  kycTier     String   @default("SIMULATED_VERIFIED") @map("kyc_tier")
+  dailyLimitMinor BigInt @default(5000000) @map("daily_limit_minor")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+model Wallet {
+  id          String       @id @default(uuid())
+  userId      String       @map("user_id")
+  tenantId    String       @default("tenant-fincore-sim") @map("tenant_id")
+  name        String
+  currency    CurrencyCode @default(USD)
+  isSimulated Boolean      @default(true) @map("is_simulated")
+  isFrozen    Boolean      @default(false) @map("is_frozen")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  financialAccount FinancialAccount?
+  outgoingTransfers Transfer[]        @relation("SourceWallet")
+  paymentIntents   PaymentIntent[]
+  statements       Statement[]
+
+  @@index([userId, currency])
+  @@map("wallets")
+}
+
+model FinancialAccount {
+  id              String       @id @default(uuid())
+  walletId        String?      @unique @map("wallet_id")
+  accountCode     String       @unique @map("account_code")
+  name            String
+  accountType     AccountType  @map("account_type")
+  currency        CurrencyCode @default(USD)
+  availableMinor  BigInt       @default(0) @map("available_minor")
+  pendingMinor    BigInt       @default(0) @map("pending_minor")
+  version         Int          @default(1)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  wallet        Wallet?       @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  ledgerEntries LedgerEntry[]
+  holds         Hold[]
+
+  @@index([accountType, currency])
+  @@map("financial_accounts")
+}
+
+model Beneficiary {
+  id                 String       @id @default(uuid())
+  userId             String       @map("user_id")
+  alias              String
+  recipientName      String       @map("recipient_name")
+  recipientEmail     String?      @map("recipient_email")
+  bankCode           String       @map("bank_code")
+  accountNumberLast4 String       @map("account_number_last4")
+  currency           CurrencyCode @default(USD)
+  targetWalletId     String?      @map("target_wallet_id")
+  isVerified         Boolean      @default(false) @map("is_verified")
+  verifiedAt         DateTime?    @map("verified_at")
+  isActive           Boolean      @default(true) @map("is_active")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transfers Transfer[]
+
+  @@index([userId, isActive])
+  @@map("beneficiaries")
+}
+
+model LedgerTransaction {
+  id             String       @id @default(uuid())
+  referenceType  String       @map("reference_type")
+  referenceId    String       @map("reference_id")
+  description    String
+  currency       CurrencyCode
+  idempotencyKey String       @unique @map("idempotency_key")
+  postedAt       DateTime     @default(now()) @map("posted_at")
+  createdBy      String       @map("created_by")
+
+  entries LedgerEntry[]
+
+  @@index([referenceType, referenceId])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id                  String               @id @default(uuid())
+  ledgerTransactionId String               @map("ledger_transaction_id")
+  accountId           String               @map("account_id")
+  direction           LedgerEntryDirection
+  amountMinor         BigInt               @map("amount_minor")
+  currency            CurrencyCode
+  createdAt           DateTime             @default(now()) @map("created_at")
+
+  ledgerTransaction LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  account           FinancialAccount  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@index([ledgerTransactionId])
+  @@map("ledger_entries")
+}
+
+model Hold {
+  id          String       @id @default(uuid())
+  accountId   String       @map("account_id")
+  transferId  String?      @unique @map("transfer_id")
+  amountMinor BigInt       @map("amount_minor")
+  currency    CurrencyCode
+  status      HoldStatus   @default(ACTIVE)
+  expiresAt   DateTime     @map("expires_at")
+  releasedAt  DateTime?    @map("released_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  account  FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transfer Transfer?        @relation(fields: [transferId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, status])
+  @@map("holds")
+}
+
+model Transfer {
+  id                  String         @id @default(uuid())
+  userId              String         @map("user_id")
+  sourceWalletId      String         @map("source_wallet_id")
+  beneficiaryId       String         @map("beneficiary_id")
+  amountMinor         BigInt         @map("amount_minor")
+  feeMinor            BigInt         @default(0) @map("fee_minor")
+  currency            CurrencyCode
+  status              TransferStatus @default(INITIATED)
+  description         String
+  idempotencyKey      String         @unique @map("idempotency_key")
+  ledgerTransactionId String?        @map("ledger_transaction_id")
+  failureReason       String?        @map("failure_reason")
+  settledAt           DateTime?      @map("settled_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sourceWallet Wallet        @relation("SourceWallet", fields: [sourceWalletId], references: [id], onDelete: Restrict)
+  beneficiary  Beneficiary   @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  hold         Hold?
+  settlements  Settlement[]
+  reversals    Reversal[]
+  disputes     Dispute[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("transfers")
+}
+
+model PaymentIntent {
+  id                 String              @id @default(uuid())
+  userId             String              @map("user_id")
+  walletId           String              @map("wallet_id")
+  amountMinor        BigInt              @map("amount_minor")
+  currency           CurrencyCode
+  paymentMethod      String              @map("payment_method")
+  status             PaymentIntentStatus @default(REQUIRES_CONFIRMATION)
+  providerName       String              @default("FINCORE_SANDBOX_PAY") @map("provider_name")
+  providerIntentId   String              @unique @map("provider_intent_id")
+  idempotencyKey     String              @unique @map("idempotency_key")
+  description        String
+  ledgerTransactionId String?            @map("ledger_transaction_id")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet         Wallet          @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  refunds        Refund[]
+  settlements    Settlement[]
+  providerEvents ProviderEvent[]
+  disputes       Dispute[]
+
+  @@index([userId, status])
+  @@map("payment_intents")
+}
+
+model Settlement {
+  id              String       @id @default(uuid())
+  transferId      String?      @map("transfer_id")
+  paymentIntentId String?      @map("payment_intent_id")
+  amountMinor     BigInt       @map("amount_minor")
+  currency        CurrencyCode
+  status          String
+  providerBatchId String?      @map("provider_batch_id")
+  failureReason   String?      @map("failure_reason")
+  settledAt       DateTime?    @map("settled_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  transfer      Transfer?      @relation(fields: [transferId], references: [id], onDelete: SetNull)
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("settlements")
+}
+
+model Refund {
+  id                  String       @id @default(uuid())
+  paymentIntentId     String       @map("payment_intent_id")
+  amountMinor         BigInt       @map("amount_minor")
+  currency            CurrencyCode
+  reason              String
+  status              String
+  idempotencyKey      String       @unique @map("idempotency_key")
+  ledgerTransactionId String?      @map("ledger_transaction_id")
+  processedBy         String       @map("processed_by")
+  createdAt           DateTime     @default(now()) @map("created_at")
+
+  paymentIntent PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentIntentId])
+  @@map("refunds")
+}
+
+model Reversal {
+  id                  String       @id @default(uuid())
+  transferId          String       @unique @map("transfer_id")
+  amountMinor         BigInt       @map("amount_minor")
+  currency            CurrencyCode
+  reason              String
+  status              String
+  idempotencyKey      String       @unique @map("idempotency_key")
+  ledgerTransactionId String?      @map("ledger_transaction_id")
+  processedBy         String       @map("processed_by")
+  createdAt           DateTime     @default(now()) @map("created_at")
+
+  transfer Transfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  @@map("reversals")
+}
+
+model Dispute {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  transferId      String?       @map("transfer_id")
+  paymentIntentId String?       @map("payment_intent_id")
+  reasonCode      String        @map("reason_code")
+  description     String
+  status          DisputeStatus @default(OPEN)
+  resolutionNote  String?       @map("resolution_note")
+  assignedTo      String?       @map("assigned_to")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transfer      Transfer?      @relation(fields: [transferId], references: [id], onDelete: SetNull)
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  notes         DisputeNote[]
+
+  @@index([userId, status])
+  @@map("disputes")
+}
+
+model DisputeNote {
+  id         String   @id @default(uuid())
+  disputeId  String   @map("dispute_id")
+  authorId   String   @map("author_id")
+  note       String
+  isInternal Boolean  @default(true) @map("is_internal")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  dispute Dispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([disputeId, createdAt])
+  @@map("dispute_notes")
+}
+
+model ProviderEvent {
+  id              String       @id @default(uuid())
+  providerName    String       @map("provider_name")
+  providerEventId String       @map("provider_event_id")
+  eventType       String       @map("event_type")
+  paymentIntentId String?      @map("payment_intent_id")
+  amountMinor     BigInt       @map("amount_minor")
+  currency        CurrencyCode
+  signatureValid  Boolean      @map("signature_valid")
+  payloadJson     Json         @map("payload_json")
+  processedAt     DateTime?    @map("processed_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  paymentIntent PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@unique([providerName, providerEventId])
+  @@index([eventType, createdAt])
+  @@map("provider_events")
+}
+
+model ReconciliationRecord {
+  id                   String               @id @default(uuid())
+  runId                String               @map("run_id")
+  transferId           String?              @map("transfer_id")
+  paymentIntentId      String?              @map("payment_intent_id")
+  providerEventId      String?              @map("provider_event_id")
+  status               ReconciliationStatus
+  internalAmountMinor  BigInt?              @map("internal_amount_minor")
+  providerAmountMinor  BigInt?              @map("provider_amount_minor")
+  currency             CurrencyCode?
+  details              String
+  resolved             Boolean              @default(false)
+  createdAt            DateTime             @default(now()) @map("created_at")
+
+  @@index([runId, status])
+  @@map("reconciliation_records")
+}
+
+model RiskAlert {
+  id                 String          @id @default(uuid())
+  entityType         String          @map("entity_type")
+  entityId           String          @map("entity_id")
+  userId             String?         @map("user_id")
+  riskScore          Int             @map("risk_score")
+  severity           RiskSeverity
+  status             RiskAlertStatus @default(OPEN)
+  ruleTriggered      String          @map("rule_triggered")
+  summary            String
+  isDecisionSupport  Boolean         @default(true) @map("is_decision_support")
+  investigationNotes String?         @map("investigation_notes")
+  reviewedBy         String?         @map("reviewed_by")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  @@index([status, severity])
+  @@map("risk_alerts")
+}
+
+model Statement {
+  id                  String       @id @default(uuid())
+  walletId            String       @map("wallet_id")
+  periodStart         DateTime     @map("period_start")
+  periodEnd           DateTime     @map("period_end")
+  openingBalanceMinor BigInt       @map("opening_balance_minor")
+  closingBalanceMinor BigInt       @map("closing_balance_minor")
+  totalCreditsMinor   BigInt       @map("total_credits_minor")
+  totalDebitsMinor    BigInt       @map("total_debits_minor")
+  currency            CurrencyCode
+  entryCount          Int          @map("entry_count")
+  createdAt           DateTime     @default(now()) @map("created_at")
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, periodStart, periodEnd])
+  @@map("statements")
+}
+
+model AuditEvent {
+  id            String   @id @default(uuid())
+  actorUserId   String?  @map("actor_user_id")
+  actorRole     String?  @map("actor_role")
+  action        String
+  resourceType  String   @map("resource_type")
+  resourceId    String   @map("resource_id")
+  correlationId String   @map("correlation_id")
+  ipAddress     String?  @map("ip_address")
+  outcome       String
+  metadataJson  Json     @map("metadata_json")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([resourceType, resourceId])
+  @@map("audit_events")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  channel   String
+  recipient String
+  subject   String
+  body      String
+  status    String    @default("SENT_SANDBOX")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model AiConversation {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tenantId  String   @map("tenant_id")
+  scope     String
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String   @id @default(uuid())
+  conversationId String   @map("conversation_id")
+  role           String
+  content        String
+  citationsJson  Json?    @map("citations_json")
+  feedbackRating String?  @map("feedback_rating")
+  feedbackNote   String?  @map("feedback_note")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+model AiRequestMetadata {
+  id               String   @id @default(uuid())
+  userId           String   @map("user_id")
+  correlationId    String   @map("correlation_id")
+  provider         String
+  model            String
+  promptVersion    String   @map("prompt_version")
+  promptTokens     Int      @default(0) @map("prompt_tokens")
+  completionTokens Int      @default(0) @map("completion_tokens")
+  latencyMs        Int      @map("latency_ms")
+  outcome          String
+  degradedFallback Boolean  @default(false) @map("degraded_fallback")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("ai_request_metadata")
+}
+
+model KnowledgeDocument {
+  id               String    @id @default(uuid())
+  tenantId         String    @map("tenant_id")
+  ownerUserId      String?   @map("owner_user_id")
+  allowedRoles     String[]  @map("allowed_roles")
+  sourceType       String    @map("source_type")
+  sourceId         String    @map("source_id")
+  title            String
+  contentHash      String    @map("content_hash")
+  embeddingVersion String    @default("det-v1") @map("embedding_version")
+  retentionUntil   DateTime? @map("retention_until")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  chunks KnowledgeChunk[]
+
+  @@unique([tenantId, sourceType, sourceId])
+  @@index([tenantId, revokedAt])
+  @@map("knowledge_documents")
+}
+
+model KnowledgeChunk {
+  id           String   @id @default(uuid())
+  documentId   String   @map("document_id")
+  chunkIndex   Int      @map("chunk_index")
+  content      String
+  embedding    Unsupported("vector(384)")?
+  metadataJson Json     @map("metadata_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@map("knowledge_chunks")
+}
+
+model AgentExecutionState {
+  id              String               @id @default(uuid())
+  userId          String               @map("user_id")
+  tenantId        String               @map("tenant_id")
+  workflowType    String               @map("workflow_type")
+  status          AgentExecutionStatus @default(PENDING)
+  currentNode     String               @map("current_node")
+  iterationCount  Int                  @default(0) @map("iteration_count")
+  maxIterations   Int                  @default(6) @map("max_iterations")
+  stateJson       Json                 @map("state_json")
+  proposedAction  Json?                @map("proposed_action")
+  idempotencyKey  String               @unique @map("idempotency_key")
+  correlationId   String               @map("correlation_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  approvals HumanApprovalRecord[]
+
+  @@index([userId, status])
+  @@map("agent_execution_states")
+}
+
+model HumanApprovalRecord {
+  id               String   @id @default(uuid())
+  agentExecutionId String   @map("agent_execution_id")
+  approverUserId   String   @map("approver_user_id")
+  decision         String
+  proposedAction   Json     @map("proposed_action")
+  comment          String?
+  approvedAt       DateTime @default(now()) @map("approved_at")
+
+  agentExecution AgentExecutionState @relation(fields: [agentExecutionId], references: [id], onDelete: Cascade)
+  approver       User                @relation(fields: [approverUserId], references: [id], onDelete: Restrict)
+
+  @@index([agentExecutionId])
+  @@map("human_approval_records")
+}
