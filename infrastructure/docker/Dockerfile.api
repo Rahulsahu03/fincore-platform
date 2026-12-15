@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
+COPY database/seeds/golden_eval_dataset.json ./database/seeds/golden_eval_dataset.json
 RUN npm install --workspaces --include-workspace-root=false --ignore-scripts || npm install
 RUN npm --workspace=packages/shared-types run build && \
     npm --workspace=packages/config run build && \

@@ -69,4 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - run: echo "Staging deployment gate ready. Rollback command: docker compose down && git checkout <prev_tag> && docker compose up -d"
+      - name: Ready for Staging Deployment
+        run: |
+          echo "Staging deployment gate ready."
+          echo "Rollback command: docker compose down && git checkout <prev_tag> && docker compose up -d"

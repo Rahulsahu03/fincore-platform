@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from '@jest/globals';
+import '@testing-library/jest-dom';
+import { describe, it } from '@jest/globals';
 import { CurrencyCode } from '@fincore/shared-types';
 import { CashflowChart } from '@/components/CashflowChart';
 import { formatMinorUnits, getStatusBadgeClass } from '@/lib/format';
