@@ -20,6 +20,7 @@ import { store } from './store';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(
@@ -102,11 +103,20 @@ export function createApp() {
   app.get('/metrics', metricsHandler);
   app.get('/api/metrics', metricsHandler);
 
-  // OpenAPI & Swagger UI
+  // OpenAPI & Swagger UI (wrapped safely for serverless environments)
   app.get('/api/openapi.json', (_req, res) => {
     res.json(openApiSpec);
   });
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  try {
+    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  } catch {
+    app.get('/api/docs', (_req, res) => {
+      res.json({
+        message: 'Swagger static UI assets unavailable in this runtime; inspect /api/openapi.json',
+        openApiUrl: '/api/openapi.json',
+      });
+    });
+  }
 
   // Versioned REST APIs (/api/v1)
   app.use('/api/v1/auth', authRouter);
