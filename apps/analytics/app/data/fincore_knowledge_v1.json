@@ -1,0 +1,18 @@
+[
+  {
+    "source_id": "ds-pol-001",
+    "tenant_id": "tenant-fincore-sim",
+    "allowed_roles": ["CUSTOMER", "SUPPORT_AGENT", "OPERATIONS_ANALYST", "FINANCE_ADMIN", "PLATFORM_ADMIN"],
+    "title": "FinCore Simulated Transfer Fee Schedule v1",
+    "content": "Simulated transfers incur a 1.00% fee (100 bps) calculated with exact Decimal banker rounding (ROUND_HALF_EVEN), subject to a $0.50 minimum and $50.00 maximum fee.",
+    "version": "1.0.0"
+  },
+  {
+    "source_id": "ds-ops-002",
+    "tenant_id": "tenant-fincore-sim",
+    "allowed_roles": ["OPERATIONS_ANALYST", "FINANCE_ADMIN", "PLATFORM_ADMIN"],
+    "title": "Decision-Support Risk Alert Triage Guide v1",
+    "content": "Risk alerts combine velocity counts, high-value thresholds, and outlier multipliers. Risk scores are advisory decision-support signals and never constitute automated proof of fraud.",
+    "version": "1.0.0"
+  }
+]
