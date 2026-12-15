@@ -1,7 +1,16 @@
 import { env } from '../config/env';
 
 function getAnalyticsBaseUrl(): string {
-  return process.env.ANALYTICS_URL || env.analyticsBaseUrl;
+  const raw = (process.env.ANALYTICS_URL || env.analyticsBaseUrl).trim();
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+  // Render's `property: hostport` provides host:port without scheme (e.g. fincore-analytics-xxx.onrender.com:10000)
+  const hostOnly = raw.split(':')[0];
+  if (hostOnly.includes('.onrender.com')) {
+    return `https://${hostOnly}`;
+  }
+  return `http://${raw}`;
 }
 
 export async function fetchAnalyticsHealth(): Promise<{ reachable: boolean; status?: string }> {
